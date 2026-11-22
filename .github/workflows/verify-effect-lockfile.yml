@@ -1,0 +1,36 @@
+name: Verify patched Prisma dependency
+on:
+  push:
+    branches: ['verify/effect-lockfile-109-20261122']
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+        with:
+          version: 11.25.0
+          run_install: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24.20.0
+      - name: Resolve patched effect for Prisma config
+        run: |
+          set -eu
+          test "$(node -v)" = v24.20.0
+          test "$(pnpm -v)" = 11.25.0
+          npm view @prisma/config@7.10.1 dependencies.effect
+          sed -i "/^overrides:$/a\  '@prisma/config@7.10.1>effect': 3.22.1" pnpm-workspace.yaml
+          pnpm install --lockfile-only --no-frozen-lockfile
+          git diff --check
+          git diff -- pnpm-workspace.yaml pnpm-lock.yaml
+      - name: Check frozen install and audit
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm why -r effect
+          pnpm audit --audit-level low
