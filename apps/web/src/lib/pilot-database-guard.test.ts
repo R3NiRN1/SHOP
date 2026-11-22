@@ -187,7 +187,8 @@ describe("transaction-bound pilot verification", () => {
   });
   it("does not invoke the writer if BEGIN fails", async () => {
     let invoked = false;
-    const client = { query: async (_sql: string): Promise<{ rows: unknown[] }> => {
+    const client = { query: async (sql: string): Promise<{ rows: unknown[] }> => {
+      expect(sql).toBe("BEGIN");
       throw new Error("transaction unavailable");
     } };
     await expect(withVerifiedPilotTransaction(client, async () => {
