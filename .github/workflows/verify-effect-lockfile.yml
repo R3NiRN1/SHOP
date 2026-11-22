@@ -1,16 +1,27 @@
-name: Verify patched Prisma dependency
+name: Verify disposable PostgreSQL guard
 on:
   push:
     branches: ['verify/effect-lockfile-109-20261122']
 permissions:
   contents: read
 jobs:
-  resolve:
+  smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+        env:
+          POSTGRES_DB: shop_pilot_disposable
+          POSTGRES_PASSWORD: ephemeral-service-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d shop_pilot_disposable"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          ref: 14f48d28ccba3e27b92ca589b9e7aedaf4a514f2
           persist-credentials: false
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
         with:
@@ -19,18 +30,77 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 24.20.0
-      - name: Resolve patched effect for Prisma config
+      - run: pnpm install --frozen-lockfile
+      - name: Demonstrate guard acceptance and refusal on isolated PostgreSQL
+        working-directory: apps/web
+        env:
+          PGPASSWORD: ephemeral-service-only
         run: |
-          set -eu
-          test "$(node -v)" = v24.20.0
-          test "$(pnpm -v)" = 11.25.0
-          npm view @prisma/config@7.10.1 dependencies.effect
-          sed -i "/^overrides:$/a\  '@prisma/config@7.10.1>effect': 3.22.1" pnpm-workspace.yaml
-          pnpm install --lockfile-only --no-frozen-lockfile
-          git diff --check
-          git diff -- pnpm-workspace.yaml pnpm-lock.yaml
-      - name: Check frozen install and audit
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm why -r effect
-          pnpm audit --audit-level low
+          git rev-parse HEAD
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import pg from 'pg';
+          import { assertPilotDatabaseUrl, withVerifiedPilotTransaction } from './src/lib/pilot-database-guard.ts';
+          
+          const database = 'shop_pilot_disposable';
+          const address = { host: '127.0.0.1', port: 5432, database };
+          const operator = new pg.Client({ ...address, user: 'postgres', password: process.env.PGPASSWORD });
+          const pilotPassword = crypto.randomUUID();
+          const pilotUrl = new URL('postgresql://shop_pilot@127.0.0.1:5432/shop_pilot_disposable');
+          pilotUrl.password = pilotPassword;
+          assertPilotDatabaseUrl(pilotUrl.href);
+          for (const change of [{ hostname: 'localhost' }, { pathname: '/shop' }, { search: '?schema=public' }]) {
+            const unsafe = new URL(pilotUrl);
+            Object.assign(unsafe, change);
+            assert.throws(() => assertPilotDatabaseUrl(unsafe.href));
+          }
+          
+          await operator.connect();
+          const pilot = new pg.Client({ connectionString: pilotUrl.href });
+          try {
+            // Instance, database and operator password exist only in this Actions service.
+            await operator.query("CREATE ROLE shop_pilot LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '" + pilotPassword + "'");
+            await operator.query('CREATE TABLE public.guard_probe (id integer primary key)');
+            await operator.query('GRANT SELECT, INSERT ON public.guard_probe TO shop_pilot');
+            await pilot.connect();
+            const count = async () => Number((await operator.query('SELECT count(*) AS n FROM public.guard_probe')).rows[0].n);
+            async function refused(client, label) {
+              let callbacks = 0;
+              await assert.rejects(withVerifiedPilotTransaction(client, async () => {
+                callbacks++;
+              }), /Connected database is not an approved disposable pilot/);
+              assert.equal(callbacks, 0);
+              assert.equal(await count(), 0);
+              console.log(label, 'rejected; callback count 0; persisted rows 0');
+            }
+            await refused(pilot, 'Absent marker');
+            await operator.query("COMMENT ON DATABASE shop_pilot_disposable IS 'WRONG'");
+            await refused(pilot, 'Incorrect marker');
+            await operator.query("COMMENT ON DATABASE shop_pilot_disposable IS 'SHOP_DISPOSABLE_PILOT_V1'");
+            await operator.query('SET ROLE shop_pilot');
+            try { await refused(operator, 'Privileged login with SET ROLE'); }
+            finally { await operator.query('RESET ROLE'); }
+            await assert.rejects(withVerifiedPilotTransaction(pilot, async client => {
+              assert.equal(client, pilot);
+              await client.query('INSERT INTO public.guard_probe VALUES (1)');
+              throw new Error('intentional rollback probe');
+            }), /intentional rollback probe/);
+            assert.equal(await count(), 0);
+            console.log('Failed callback rolled back; persisted rows 0');
+            await withVerifiedPilotTransaction(pilot, async client => {
+              assert.equal(client, pilot);
+              const { rows } = await client.query(`SELECT current_database() AS db, current_user AS effective, session_user AS login,
+                rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, rolreplication,
+                shobj_description(d.oid, 'pg_database') AS marker FROM pg_roles
+                CROSS JOIN pg_database d WHERE rolname = current_user AND d.datname = current_database()`);
+              assert.equal(rows.length, 1);
+              console.log('Verified identity', JSON.stringify(rows[0]));
+              await client.query('INSERT INTO public.guard_probe VALUES (2)');
+            });
+            assert.deepEqual((await operator.query('SELECT id FROM public.guard_probe')).rows, [{ id: 2 }]);
+            console.log('Successful callback committed; independent observer confirmed only probe 2');
+          } finally {
+            await pilot.end();
+            await operator.end();
+          }
+          JS
