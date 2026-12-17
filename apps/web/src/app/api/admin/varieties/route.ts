@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Cross-origin writes are not allowed.' }, { status: 403, headers: noStoreHeaders });
   }
 
-  const adminKey = auth.session.user?.email ?? 'admin-session';
+  const adminKey = auth.session.staffAlias ?? auth.session.user?.email ?? 'admin-session';
   const rate = checkRateLimit(`admin-write:${adminKey}`, { limit: 60, windowMs: 60_000 });
   if (!rate.allowed) {
     return Response.json(

@@ -1,6 +1,6 @@
 # SHOP
 
-A small Next.js seed catalogue/storefront with a protected catalogue-admin surface. The current ordering path is enquiry-based; checkout and payment processing are not implemented.
+A small Next.js seed catalogue/storefront with a protected catalogue-admin surface. The default path is enquiry-based. The [staging guide](INTEGRATION.md) covers opt-in manual orders, private grower lots, OIDC and test-only card checkout. Live payments remain disabled.
 
 The current build is recorded as a **v1 proof of concept**, with its tested scope, limits and [next-build roadmap](docs/V1_POC_AND_NEXT_BUILD.md). Sales and automatic stock changes are tracked in [issue #81](https://github.com/R3NiRN1/SHOP/issues/81).
 
@@ -31,6 +31,7 @@ Use the Node version in `.nvmrc` and the package-manager version pinned in `pack
 ```bash
 corepack enable
 pnpm run preflight
+node --test pilot/check.mjs pilot/acceptance.mjs pilot/readiness.mjs pilot/restore-check.mjs
 pnpm run setup
 pnpm dev
 ```
@@ -59,7 +60,7 @@ Optional:
 - `READINESS_DETAILS=true` — expose readiness dependency detail; leave false for a public health endpoint unless operations require it.
 - `ENABLE_STARTER_CATALOG=true` — development/demo only; ignored under `NODE_ENV=production`.
 
-CI placeholder values, malformed email addresses, weak admin passwords and short auth secrets are explicitly rejected by runtime-auth checks. The current authentication model is one administrator whose email and plaintext password are supplied by the deployment secret store. Password comparison is constant-time, admin JWT authority expires after eight hours, and changing the configured admin credentials invalidates existing admin role claims. This is intentionally not a multi-user identity system.
+CI placeholder values, malformed email addresses, weak admin passwords and short auth secrets are explicitly rejected by runtime-auth checks. With SHOP_AUTH unset, the authentication model is one administrator whose email and plaintext password are supplied by the deployment secret store. Password comparison is constant-time, admin JWT authority expires after eight hours, and changing the configured admin credentials invalidates existing admin role claims. Named staff access requires the separate OIDC configuration in the staging guide.
 
 The in-process limiter is deliberately bounded and is a secondary control only. Multi-instance or serverless production should also enforce authentication and write throttling at the trusted edge/CDN/WAF.
 
@@ -77,7 +78,7 @@ If an existing database was created with `prisma db push`, do not run the initia
 
 ## Dependency security
 
-CI fails on package advisories at every severity and on registry errors. Version-specific Prisma build approvals and narrow transitive dependency overrides are recorded in `pnpm-workspace.yaml`. Remove an override only when the direct upstream package incorporates an acceptable dependency and both the frozen install and audit remain clean. Dependabot manages the pnpm workspace from its root to avoid duplicate update PRs.
+CI fails on package advisories at every severity and on registry errors. Version-specific Prisma build approvals and narrow transitive dependency overrides are recorded in `pnpm-workspace.yaml`. Remove an override only when the direct upstream package incorporates an acceptable dependency and both the frozen install and audit remain clean. Routine Dependabot version PRs are paused at the workspace root with a zero limit. Security alerts and automated security PRs have separate repository settings. No alerts are suppressed. Security Scan is manual and runs the dependency audit and CodeQL together. After the workflow reaches the default branch, choose Actions → Security Scan → Run workflow and select the exact branch to review. Check both results before approval. CI continues to check every pushed change.
 
 ## Verification
 

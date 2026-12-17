@@ -4,7 +4,11 @@ packages:
 verifyDepsBeforeRun: warn
 
 overrides:
-  'minimatch': 11.0.4
+  '@prisma/config@7.10.1>effect': 3.22.1
+  'cross-spawn@7': 7.1.2
+  'minimatch': 11.0.10
+  'semver@6': 6.3.2
+  'semver@7': 7.8.6
   'picomatch@2.3.1': 2.3.2
   'lodash@4.17.21': 4.18.1
   'deepmerge-ts@7.1.5': 8.0.1
@@ -14,7 +18,7 @@ overrides:
   '@humanfs/node@0.16.7': 0.16.8
   'sharp': 0.35.5
   'source-map-js': 1.2.2
-  'vite@8.2.2': 8.2.4
+  'vite@8.2.2': 8.2.6
   'zod@4.3.6': 4.6.6
   'fast-uri@3.1.8': 3.1.9
 

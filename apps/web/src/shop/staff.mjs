@@ -23,6 +23,17 @@ export function staffConfig(env) {
     return {issuer, entries, clientId:env.SHOP_CLIENT_ID, acr:env.SHOP_MFA_ACR};
   } catch { return null; }
 }
+export function staffReady(env) {
+  const config = staffConfig(env);
+  if (!config || !config.entries.some(entry => entry.role === 'ADMIN')) return false;
+  try {
+    const url = new URL(env.NEXTAUTH_URL);
+    return url.protocol === 'https:' && url.origin === env.NEXTAUTH_URL;
+  } catch {
+    return false;
+  }
+}
+
 export function grant(config, subject) {
   const entry = config?.entries.find(e=>e.sub===subject);
   if (!entry) return null;

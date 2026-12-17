@@ -24,7 +24,7 @@ Keep the extracted ZIP outside the checkout. The patch includes the pilot.
   Order events include actor and stock changes. Direct catalogue edits do
   not provide a complete inventory ledger. Keep slugs stable and unpublish
   discontinued products. Do not repurpose a listing for a different product.
-- No changes to Actions or dependency lockfiles. #91 overlaps main. #94,
+- For the repair branch, see the dependency and check settings in README.md. #91 overlaps main. #94,
   #108 and #109 remain separate from this candidate.
 
 ## Staging only
@@ -69,7 +69,7 @@ checkout. The Windows launcher always starts the isolated SQLite pilot.
 
 In the extracted ZIP or the patched tree, run this with Node 24.
 
-    node --test pilot/check.mjs pilot/access-check.mjs pilot/readiness.mjs pilot/restore-check.mjs
+    node --test pilot/check.mjs pilot/acceptance.mjs pilot/readiness.mjs pilot/restore-check.mjs
 
 For the complete application, use a fresh checkout with Node 24.20.0 and
 pnpm 11.25.0. After applying the patch and before creating any environment
@@ -91,6 +91,12 @@ suite with the configuration in .github/workflows/ci.yml. Do not run destructive
 tests against staging or live data. Do not suppress errors or merge on the
 strength of local checks alone. Rehearse migration and restoration separately
 with synthetic legacy data. No database schema downgrade is supplied.
+
+After the default Chromium suite, stop the test server and run
+`pnpm -C apps/web exec playwright test --config playwright.manual.config.ts`
+in the same disposable browser test environment. It starts a fresh standalone
+process for the manual order flow, with hosted payments off. The test uses
+the repository's fictional browser fixtures and checks stock in PostgreSQL.
 
 ## Named staff and grower access in staging
 
@@ -165,7 +171,7 @@ Provider references
 - https://docs.stripe.com/api/checkout/sessions/object
 - https://docs.stripe.com/webhooks/signature
 
-## Verification record, 17 December 2026
+## Original pilot verification record, before the GitHub checks on 17 December 2026
 
 | Check | Result |
 | --- | --- |

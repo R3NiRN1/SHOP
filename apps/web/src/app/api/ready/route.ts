@@ -22,8 +22,8 @@ export async function GET() {
         await prisma.lotAudit.findFirst({select:{id:true}});
       }
       database = 'ok';
-    } catch (error) {
-      console.error('Readiness database check failed', error);
+    } catch {
+      console.error('Readiness database check failed');
       database = 'unavailable';
     }
   }

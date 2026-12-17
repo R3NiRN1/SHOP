@@ -2,9 +2,11 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
+    # Required schedule field. The zero limit pauses routine version updates.
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 0
+    rebase-strategy: disabled
     groups:
       npm-minor-patch:
         update-types:

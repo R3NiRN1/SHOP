@@ -1,3 +1,5 @@
+import { staffReady } from '../apps/web/src/shop/staff.mjs';
+import { testConfig } from '../apps/web/src/shop/stripe-test.mjs';
 import { readFileSync } from 'node:fs';
 
 const REQUIRED_NODE_VERSION = [24, 20, 0];
@@ -63,12 +65,22 @@ rows.push({ check: 'DATABASE_URL', status: ok(validPostgresUrl(databaseUrl)), de
 const authSecret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET;
 const validAuthSecret = present(authSecret) && authSecret.length >= MIN_AUTH_SECRET_LENGTH && authSecret !== CI_AUTH_SECRET;
 rows.push({ check: 'AUTH secret', status: ok(validAuthSecret), detail: !present(authSecret) ? 'missing' : authSecret === CI_AUTH_SECRET ? 'CI placeholder; runtime auth disabled' : authSecret.length < MIN_AUTH_SECRET_LENGTH ? `too short; require at least ${MIN_AUTH_SECRET_LENGTH} characters` : 'configured' });
-const adminEmail = process.env.ADMIN_EMAIL;
-const validAdminEmail = validEmail(adminEmail) && !CI_ADMIN_EMAILS.has(String(adminEmail).trim().toLowerCase());
-rows.push({ check: 'ADMIN_EMAIL', status: ok(validAdminEmail), detail: !present(adminEmail) ? 'missing' : !validEmail(adminEmail) ? 'invalid email' : CI_ADMIN_EMAILS.has(String(adminEmail).trim().toLowerCase()) ? 'CI placeholder; runtime auth disabled' : 'configured' });
-const adminPassword = process.env.ADMIN_PASSWORD;
-const validAdminPassword = present(adminPassword) && adminPassword.length >= MIN_ADMIN_PASSWORD_LENGTH && !CI_ADMIN_PASSWORDS.has(adminPassword);
-rows.push({ check: 'ADMIN_PASSWORD', status: ok(validAdminPassword), detail: !present(adminPassword) ? 'missing' : CI_ADMIN_PASSWORDS.has(adminPassword) ? 'CI placeholder; runtime auth disabled' : adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH ? `too short; require at least ${MIN_ADMIN_PASSWORD_LENGTH} characters` : 'configured' });
+if (process.env.SHOP_AUTH) {
+  const configured = staffReady(process.env);
+  rows.push({ check: 'OIDC staff', status: ok(configured), detail: configured ? 'configuration present, verify MFA with the issuer' : 'check issuer, client, MFA assurance, staff grants and canonical HTTPS origin' });
+  if (present(process.env.ADMIN_PASSWORD)) rows.push({ check: 'Legacy credentials', status: 'warn', detail: 'remove unused administrator credentials in staff mode' });
+} else {
+  const adminEmail = process.env.ADMIN_EMAIL;
+  const validAdminEmail = validEmail(adminEmail) && !CI_ADMIN_EMAILS.has(String(adminEmail).trim().toLowerCase());
+  rows.push({ check: 'ADMIN_EMAIL', status: ok(validAdminEmail), detail: !present(adminEmail) ? 'missing' : !validEmail(adminEmail) ? 'invalid email' : CI_ADMIN_EMAILS.has(String(adminEmail).trim().toLowerCase()) ? 'CI placeholder; runtime auth disabled' : 'configured' });
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  const validAdminPassword = present(adminPassword) && adminPassword.length >= MIN_ADMIN_PASSWORD_LENGTH && !CI_ADMIN_PASSWORDS.has(adminPassword);
+  rows.push({ check: 'ADMIN_PASSWORD', status: ok(validAdminPassword), detail: !present(adminPassword) ? 'missing' : CI_ADMIN_PASSWORDS.has(adminPassword) ? 'CI placeholder; runtime auth disabled' : adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH ? `too short; require at least ${MIN_ADMIN_PASSWORD_LENGTH} characters` : 'configured' });
+}
+if (process.env.SHOP_PAYMENTS) {
+  const sandbox = testConfig(process.env);
+  rows.push({ check: 'Payments', status: ok(sandbox), detail: sandbox ? 'Stripe sandbox configured, verify test events' : 'invalid settings, hosted checkout disabled' });
+}
 const contactEmail = process.env.SHOP_CONTACT_EMAIL;
 const validContactEmail = validEmail(contactEmail) && !exampleEmail(contactEmail);
 rows.push({ check: 'SHOP_CONTACT_EMAIL', status: ok(validContactEmail), detail: !present(contactEmail) ? 'missing' : !validEmail(contactEmail) ? 'invalid email' : exampleEmail(contactEmail) ? 'placeholder; enquiry links disabled' : 'configured' });
