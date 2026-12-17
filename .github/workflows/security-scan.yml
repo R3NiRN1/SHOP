@@ -1,7 +1,8 @@
 name: Security Scan
 
 on:
-  workflow_dispatch:
+  push:
+    branches: ['verify/shop-final-20261217']
 
 permissions:
   actions: read
@@ -9,6 +10,7 @@ permissions:
 
 jobs:
   dependency-audit:
+    if: github.event.created == true
     name: Dependency audit
     runs-on: ubuntu-latest
     steps:
@@ -16,6 +18,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          ref: f71ac0feff4d88a5ab2a0c9de7739778202d2ffd
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -40,6 +43,7 @@ jobs:
         run: pnpm audit --audit-level low
 
   analyze:
+    if: github.event.created == true
     name: CodeQL JavaScript/TypeScript
     runs-on: ubuntu-latest
     permissions:
@@ -51,6 +55,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          ref: f71ac0feff4d88a5ab2a0c9de7739778202d2ffd
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -91,3 +96,18 @@ jobs:
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@cdf488f595d80d6e07e03d4674febd5ab45fa938 # v4
+        with:
+          output: ${{ runner.temp }}/report
+      - name: Count findings in the local CodeQL report
+        shell: bash
+        run: |
+          python - <<'PY'
+          import glob,json,os
+          files=glob.glob(os.environ['RUNNER_TEMP']+'/report/*.sarif')
+          assert files
+          results=[item for f in files for run in json.load(open(f))['runs'] for item in run['results']]
+          print("CodeQL result count",len(results))
+          for item in results:
+            print(item['ruleId'],item.get('level','default'),item['locations'][0]['physicalLocation']['artifactLocation']['uri'][:128])
+          assert not results
+          PY

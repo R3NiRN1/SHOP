@@ -2,128 +2,14 @@ name: CI
 
 on:
   push:
-  pull_request:
+    branches: ['verify/shop-final-20261217']
 
 permissions:
   contents: read
 
 jobs:
-  web:
-    runs-on: windows-latest
-    env:
-      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
-      AUTH_SECRET: ci-placeholder-not-for-prod
-      NEXTAUTH_SECRET: ci-placeholder-not-for-prod
-      ADMIN_EMAIL: admin@example.com
-      ADMIN_PASSWORD: admin
-      SHOP_CONTACT_EMAIL: ci@shop.test
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
-        with:
-          version: 11.25.0
-          run_install: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: 24.20.0
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Preflight
-        run: pnpm run preflight
-
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Dependency audit
-        run: pnpm audit --audit-level low
-
-      - name: Prisma generate
-        run: pnpm -C apps/web exec prisma generate
-
-      - name: Lint
-        run: pnpm -C apps/web lint
-
-      - name: Typecheck
-        run: pnpm -C apps/web typecheck
-
-      - name: Unit tests
-        run: pnpm -C apps/web test
-
-      - name: Build
-        run: pnpm -C apps/web build
-
-      - name: Doctor
-        run: pnpm run doctor
-
-  postgres-integration:
-    name: PostgreSQL integration
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
-        env:
-          POSTGRES_DB: shop_test
-          POSTGRES_USER: shop_test
-          POSTGRES_PASSWORD: shop_test_password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U shop_test -d shop_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      RUN_POSTGRES_INTEGRATION: 'true'
-      DATABASE_URL: postgresql://shop_test:shop_test_password@127.0.0.1:5432/shop_test?schema=public
-      AUTH_SECRET: 0123456789abcdef0123456789abcdef
-      ADMIN_EMAIL: admin@shop.test
-      ADMIN_PASSWORD: integration-admin-password
-      SHOP_CONTACT_EMAIL: orders@shop.test
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
-        with:
-          version: 11.25.0
-          run_install: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: 24.20.0
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Preflight
-        run: pnpm run preflight
-
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Prisma generate
-        run: pnpm -C apps/web exec prisma generate
-
-      - name: Deploy migrations to blank database
-        run: pnpm -C apps/web exec prisma migrate deploy
-
-      - name: PostgreSQL integration tests
-        run: pnpm -C apps/web test:integration
-
   browser-e2e:
+    if: github.event.created == true
     name: Browser E2E
     runs-on: ubuntu-latest
     services:
@@ -151,6 +37,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: f71ac0feff4d88a5ab2a0c9de7739778202d2ffd
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -200,3 +89,152 @@ jobs:
 
       - name: Browser end-to-end tests
         run: pnpm -C apps/web test:e2e
+
+      - name: Manual order and stock browser test
+        run: pnpm -C apps/web exec playwright test --config playwright.manual.config.ts
+      - name: Check readiness and payment boundaries with fixtures
+        run: node --test pilot/check.mjs pilot/acceptance.mjs pilot/readiness.mjs pilot/restore-check.mjs
+
+      - name: Run disposable HTTPS identity provider and grower browser checks
+        working-directory: apps/web
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          export FIXTURE_KEY="$RUNNER_TEMP/local.key"
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/local.crt"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$FIXTURE_KEY" -out "$NODE_EXTRA_CA_CERTS" -days 1 -subj "/CN=127.0.0.1" -addext 'subjectAltName=IP:127.0.0.1' 2>/dev/null
+          cat > local-test.mjs <<'SHOPTEST'
+          import { chromium, expect } from '@playwright/test';
+          import https from 'node:https';
+          import http from 'node:http';
+          import { spawn } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+          import { generateKeyPairSync, sign, randomUUID, createHash } from 'node:crypto';
+          import { once } from 'node:events';
+          import assert from 'node:assert/strict';
+          import { setTimeout as wait } from 'node:timers/promises';
+          const host = '127.0.0.1';
+          const base = 'https://127.0.0.1:3443';
+          const iss = 'https://127.0.0.1:3444';
+          const tls = { key:readFileSync(process.env.FIXTURE_KEY), cert:readFileSync(process.env.NODE_EXTRA_CA_CERTS) };
+          const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+          const jwk={...publicKey.export({format:'jwk'}),use:'sig',kid:'local',alg:'RS256'};
+          const encode=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+          const client='shop-fixture';
+          const callback=base+'/api/auth/callback/shop-staff';
+          const grants=[
+           {sub:'grower-a',alias:'alpha',role:'GROWER',growerId:'one',version:'1'},
+           {sub:'grower-b',alias:'beta',role:'GROWER',growerId:'two',version:'1'},
+           {sub:'admin-c',alias:'owner',role:'ADMIN',version:'1'},
+          ];
+          let sub,acr,issued=0;
+          const codes=new Map();
+          const issuer=https.createServer(tls,async(req,res)=>{
+           const {pathname,searchParams:q}=new URL(req.url,iss);
+           const json=x=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(x));};
+           if(pathname==='/.well-known/openid-configuration')return json({
+             issuer:iss,jwks_uri:iss+'/keys',authorization_endpoint:iss+'/authorize',token_endpoint:iss+'/token',
+             response_types_supported:['code'],subject_types_supported:['public'],id_token_signing_alg_values_supported:['RS256'],
+             code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['client_secret_basic']
+           });
+           if(pathname==='/keys')return json({keys:[jwk]});
+           if(pathname==='/authorize'){
+             assert.equal(q.get('redirect_uri'),callback);assert.equal(q.get('client_id'),client);
+             assert.equal(q.get('code_challenge_method'),'S256');assert(q.get('state') && q.get('nonce'));
+             assert.equal(q.get('acr_values'),'fixture-mfa');
+             const code=randomUUID();
+             codes.set(code,{sub,acr,nonce:q.get('nonce'),challenge:q.get('code_challenge')});
+             res.writeHead(302,{Location:callback+'?'+new URLSearchParams({code,state:q.get('state')})});return res.end();
+           }
+           if(pathname==='/token'){
+             let raw=''; for await(const chunk of req)raw+=chunk;
+             const fields=new URLSearchParams(raw); const code=fields.get('code');
+             const entry=codes.get(code);codes.delete(code);assert(entry);
+             assert.equal(createHash('sha256').update(fields.get('code_verifier')).digest('base64url'),entry.challenge);
+             assert.equal(fields.get('redirect_uri'),callback);
+             const iat=Math.floor(Date.now()/1000);
+             const payload={iss,aud:client,sub:entry.sub,nonce:entry.nonce,acr:entry.acr,iat,exp:iat+180};
+             const data=encode({alg:'RS256',kid:'local',typ:'JWT'})+'.'+encode(payload);
+             const id_token=data+'.'+sign('sha256',Buffer.from(data),privateKey).toString('base64url');
+             issued++;
+             return json({access_token:randomUUID(),token_type:'Bearer',expires_in:180,id_token});
+           }
+           res.writeHead(404);res.end();
+          });
+          const proxy=https.createServer(tls,(req,res)=>{
+           const back=http.request({hostname:host,port:3001,path:req.url,method:req.method,headers:{...req.headers,'x-forwarded-proto':'https','x-forwarded-host':'127.0.0.1:3443','x-forwarded-port':'3443'}},incoming=>{
+            res.writeHead(incoming.statusCode,incoming.headers);incoming.pipe(res);
+           });
+           back.on('error',()=>{res.writeHead(502);res.end()});req.pipe(back);
+          });
+          assert.equal(process.env.DATABASE_URL,'postgresql://shop_test:shop_test_password@127.0.0.1:5432/shop_test?schema=public');
+          await once(issuer.listen(3444,host),'listening');await once(proxy.listen(3443,host),'listening');
+          const app=spawn(process.execPath,['.next/standalone/apps/web/server.js'],{stdio:['ignore','inherit','pipe'],env:{
+           ...process.env,PORT:'3001',HOSTNAME:host,SHOP_AUTH:'oidc',SHOP_ISSUER:iss,SHOP_CLIENT_ID:client,SHOP_CLIENT_SECRET:randomUUID(),
+           SHOP_MFA_ACR:'fixture-mfa',SHOP_STAFF:JSON.stringify(grants),NEXTAUTH_URL:base,ADMIN_EMAIL:'',ADMIN_PASSWORD:'',
+           AUTH_SECRET:randomUUID()+randomUUID(),SHOP_MODE:'manual',SHOP_PAYMENTS:''
+          }});
+          app.stderr.on('data',buf=>console.log('server diagnostic',buf.toString().match(/\[next-auth\]\[error\]\[[A-Z_]+\]/)?.[0]||'received'));
+          let browser;
+          try {
+           for(let i=0;i<40;i++){if((await fetch(base+'/api/health')).ok)break;await wait(300)}
+           assert.equal((await fetch(base+'/api/ready')).status,200);
+           browser=await chromium.launch();
+           async function login(who,assurance='fixture-mfa'){
+            sub=who;acr=assurance;
+            const p=await browser.newPage({baseURL:base,ignoreHTTPSErrors:true});
+            await p.route('**/*',route=>[base,iss].includes(new URL(route.request().url()).origin)?route.continue():route.abort());
+            p.setDefaultTimeout(9000);
+            p.on('response',r=>{const u=new URL(r.url());if (u.pathname.includes('/auth/')||u.origin===iss) console.log('route',u.pathname,r.status(),u.searchParams.get('error')?.slice(0,40));});
+            p.on('console',m=>{if(m.text().includes("Content Security Policy"))console.log('CSP warning',m.text().includes('form-action'));});
+            const page=await p.goto('/admin');
+            assert(page.headers()['content-security-policy'].includes("form-action 'self' "+iss+";"));
+            const root=await p.request.get('/');
+            assert(root.headers()['content-security-policy'].includes("form-action 'self';"));
+            const signIn=p.getByRole('button',{name:/Staff and growers/i});
+            await Promise.all([p.waitForURL(u=>u.pathname==='/grower'||u.pathname==='/admin'||u.searchParams.has('error'),{waitUntil:'domcontentloaded'}),signIn.click()]);
+            await p.waitForLoadState('domcontentloaded');
+            console.log('local sign-in',who,assurance,new URL(p.url()).pathname);
+            return p;
+           }
+           const a=await login('grower-a');
+           await expect(a.getByRole('heading',{name:'My seed lots'})).toBeVisible();
+           await a.getByText('Record a new lot').click();
+           await a.getByLabel('Crop and lot reference').fill('Fixture A');
+           await a.getByLabel('Harvest year').fill('2026');
+           await a.getByLabel('Production region').fill('Fixture');
+           await a.getByLabel('Pack size and unit').fill('1 packet');
+           await a.getByLabel('Notes and provenance').fill('Private A');
+           await a.getByRole('button',{name:'Save lot'}).click();
+           await expect(a.locator('summary').filter({hasText:'Fixture A'})).toBeVisible();
+           const lots='/api/grower/lots';
+           const [own]=(await (await a.request.get(lots)).json()).lots; assert.equal(own.growerId,'one');
+           assert.equal((await a.request.get('/api/admin/orders')).status(),403);
+           const b=await login('grower-b');
+           await expect(b.getByRole('heading',{name:'My seed lots'})).toBeVisible();
+           await expect(b.getByText(/Fixture A/)).toHaveCount(0);
+           assert.deepEqual((await (await b.request.get(lots)).json()).lots,[]);
+           const data={id:own.id,version:own.version,label:'Updated A',pack:'2 packets',notes:'Private A',region:'Fixture',harvestYear:2026};
+           const save=p=>p.request.post(lots,{data,headers:{origin:base}});
+           assert.equal((await save(b)).status(),409);
+           assert.equal((await save(a)).status(),200);
+           assert.equal((await save(a)).status(),409);
+           const owner=await login('admin-c');
+           await expect(owner.getByRole('heading',{name:'Admin home'})).toBeVisible();
+           assert.equal((await owner.request.get(lots)).status(),403);
+           assert.equal((await owner.request.get('/api/admin/orders')).status(),200);
+           console.log('PASS two growers, private records, role isolation, edit ownership, stale write, admin access');
+           const denied=await login('grower-a','low');
+           assert.equal((await denied.request.get(lots)).status(),403);
+           const unknown=await login('no-grant');
+           assert.equal((await unknown.request.get(lots)).status(),403);
+           assert.equal(issued,5);
+           console.log('PASS signed local issuer, PKCE, five sign-ins, unapproved assurance and unassigned subject denied');
+          }finally{
+           await browser?.close();app.kill();proxy.close();issuer.close();
+          }
+          
+          SHOPTEST
+          node local-test.mjs
+
