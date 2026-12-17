@@ -1,5 +1,4 @@
 import { URL } from 'node:url';
-import {createHash} from 'node:crypto';
 
 // A signed OIDC subject and configured MFA assurance class identify the member.
 // No role, email or grower ID supplied by a browser or IdP grants access.
@@ -10,7 +9,7 @@ export function staffConfig(env) {
     const issuer = env.SHOP_ISSUER;
     const u = new URL(issuer);
     const entries = JSON.parse(env.SHOP_STAFF);
-    if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash ||
+    if (u.protocol !== 'https:' || u.username || u.password || u.hostname.includes('*') || u.search || u.hash ||
         issuer.endsWith('/') || !env.SHOP_CLIENT_ID || !env.SHOP_CLIENT_SECRET ||
         !env.SHOP_MFA_ACR?.trim() || !Array.isArray(entries) || !entries.length) return null;
     const subjects = new Set(), aliases = new Set();
@@ -37,7 +36,12 @@ export function staffReady(env) {
 export function grant(config, subject) {
   const entry = config?.entries.find(e=>e.sub===subject);
   if (!entry) return null;
-  const stamp = createHash('sha256').update(JSON.stringify([config.issuer,config.clientId,config.acr,entry])).digest('hex');
+  // Compare only the grant's identity, scope and revision inside NextAuth's
+  // authenticated session. Never include arbitrary configuration or credentials.
+  const stamp = JSON.stringify([
+    config.issuer, config.clientId, config.acr, entry.sub, entry.alias,
+    entry.role, entry.role === 'GROWER' ? entry.growerId : null, entry.version,
+  ]);
   return {alias:entry.alias,role:entry.role,growerId:entry.role==='GROWER'?entry.growerId:undefined,stamp};
 }
 export function identify(config, claims) {

@@ -24,6 +24,12 @@ test('session revocation on removal, reassignment, version bump or auth change',
   for(const e of [[],[{...entries[0],growerId:'two'}],[{...entries[0],version:'2'}]]){
     assert.equal(current(staffConfig({...env,SHOP_STAFF:JSON.stringify(e)}),'A',stamp),null);
   }
+  assert.equal(staffConfig({...env,SHOP_ISSUER:'https://*.invalid'}),null);
+  assert.equal(current(staffConfig({...env,SHOP_CLIENT_ID:'different'}),'A',stamp),null);
+  assert.equal(current(staffConfig({...env,SHOP_MFA_ACR:'different'}),'A',stamp),null);
+  assert.equal(current(staffConfig({...env,SHOP_ISSUER:'https://other.invalid'}),'A',stamp),null);
+  const annotated=staffConfig({...env,SHOP_STAFF:JSON.stringify([{...entries[0],extra:'private-value'}])});
+  assert.equal(identify(annotated,claims).stamp,stamp);
   assert.equal(current(null,'A',stamp),null);
   assert.equal(current(staff,'B',stamp),null);
 });
