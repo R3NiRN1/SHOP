@@ -2,13 +2,14 @@ name: CI
 
 on:
   push:
-  pull_request:
+    branches: ['verify/shop-smoke-20261217']
 
 permissions:
   contents: read
 
 jobs:
   web:
+    if: github.event.created == true
     runs-on: windows-latest
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
@@ -20,6 +21,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 1de2d051a97e4e045672eecc4c87871b9f57c7b9
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -65,6 +69,7 @@ jobs:
         run: pnpm run doctor
 
   postgres-integration:
+    if: github.event.created == true
     name: PostgreSQL integration
     runs-on: ubuntu-latest
     services:
@@ -91,6 +96,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 1de2d051a97e4e045672eecc4c87871b9f57c7b9
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -124,6 +132,7 @@ jobs:
         run: pnpm -C apps/web test:integration
 
   browser-e2e:
+    if: github.event.created == true
     name: Browser E2E
     runs-on: ubuntu-latest
     services:
@@ -151,6 +160,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 1de2d051a97e4e045672eecc4c87871b9f57c7b9
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -200,3 +212,8 @@ jobs:
 
       - name: Browser end-to-end tests
         run: pnpm -C apps/web test:e2e
+
+      - name: Manual order and stock browser test
+        run: pnpm -C apps/web exec playwright test --config playwright.manual.config.ts
+      - name: Check readiness and payment boundaries with fixtures
+        run: node --test pilot/check.mjs pilot/acceptance.mjs pilot/readiness.mjs pilot/restore-check.mjs

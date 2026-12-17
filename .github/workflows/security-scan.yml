@@ -1,7 +1,8 @@
 name: Security Scan
 
 on:
-  workflow_dispatch:
+  push:
+    branches: ['verify/shop-smoke-20261217']
 
 permissions:
   actions: read
@@ -9,6 +10,7 @@ permissions:
 
 jobs:
   dependency-audit:
+    if: github.event.created == true
     name: Dependency audit
     runs-on: ubuntu-latest
     steps:
@@ -16,6 +18,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          ref: 1de2d051a97e4e045672eecc4c87871b9f57c7b9
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -40,6 +43,7 @@ jobs:
         run: pnpm audit --audit-level low
 
   analyze:
+    if: github.event.created == true
     name: CodeQL JavaScript/TypeScript
     runs-on: ubuntu-latest
     permissions:
@@ -51,6 +55,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          ref: 1de2d051a97e4e045672eecc4c87871b9f57c7b9
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5

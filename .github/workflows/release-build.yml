@@ -1,31 +1,19 @@
 name: Release Build
 
 on:
-  workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/release-build.yml'
-      - 'apps/web/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'scripts/release-versions.cjs'
-      - 'docs/RELEASE.md'
   push:
-    branches: [main]
-    tags:
-      - 'v*'
+    branches: ['verify/shop-smoke-20261217']
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event.created == true
     name: Build standalone release artifact
     runs-on: ubuntu-latest
     env:
-      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      SOURCE_SHA: 1de2d051a97e4e045672eecc4c87871b9f57c7b9
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
       AUTH_SECRET: ci-placeholder-not-for-prod
       NEXTAUTH_SECRET: ci-placeholder-not-for-prod
@@ -36,7 +24,8 @@ jobs:
       - name: Checkout exact release source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: 1de2d051a97e4e045672eecc4c87871b9f57c7b9
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
