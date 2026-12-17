@@ -1,0 +1,70 @@
+name: SHOP dependency resolution
+on:
+  push:
+    branches: ['verify/shop-registry-b-20261217']
+permissions:
+  contents: read
+jobs:
+  resolve:
+    if: github.event.created == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+        with:
+          version: 11.25.0
+          run_install: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24.20.0
+      - name: Resolve audited packages with pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat >pnpm-workspace.yaml <<'CONFIG'
+          packages:
+            - 'apps/*'
+          
+          verifyDepsBeforeRun: warn
+          
+          overrides:
+            '@prisma/config@7.10.1>effect': 3.22.1
+            'cross-spawn@7': 7.1.2
+            'minimatch': 11.0.10
+            'semver@6': 6.3.2
+            'semver@7': 7.8.6
+            'picomatch@2.3.1': 2.3.2
+            'lodash@4.17.21': 4.18.1
+            'deepmerge-ts@7.1.5': 8.0.1
+            'browserslist': 4.28.8
+            'mysql2': 3.24.2
+            '@babel/core@7.29.0': 7.29.6
+            '@humanfs/node@0.16.7': 0.16.8
+            'sharp': 0.35.5
+            'source-map-js': 1.2.2
+            'vite@8.2.2': 8.2.6
+            'zod@4.3.6': 4.6.6
+            'fast-uri@3.1.8': 3.1.9
+          
+          allowBuilds:
+            '@prisma/engines@7.10.1': true
+            'prisma@7.10.1': true
+          CONFIG
+          pnpm install --lockfile-only --no-frozen-lockfile
+          git diff --check
+          git diff --stat
+          git hash-object pnpm-lock.yaml
+          git diff -- pnpm-lock.yaml pnpm-workspace.yaml | gzip -n | base64 -w 120 | sed 's/^/LOCKDATA /'
+      - name: Check frozen install and audit
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm audit --audit-level low
+      - name: Verify source against updated packages
+        run: |
+          pnpm -C apps/web exec prisma generate
+          pnpm lint
+          pnpm typecheck
+          pnpm test
