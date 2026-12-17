@@ -167,3 +167,16 @@ test('persists admin create, edit and delete through the browser UI', async ({ p
   await expect(page.getByText('Browser CRUD Bean Updated')).toHaveCount(0);
   await expect(prisma.variety.findUnique({ where: { slug: 'browser-crud-bean' } })).resolves.toBeNull();
 });
+
+test('guest boundaries and payment isolation in the default deployment', async ({ request }) => {
+  expect((await request.get('/api/admin/orders')).status()).toBe(401);
+  expect((await request.get('/api/grower/lots')).status()).toBe(403);
+  expect((await request.post('/api/payments/webhook', { data: {} })).status()).toBe(404);
+  const ready = await request.get('/api/ready');
+  expect(ready.headers()['cache-control']).toContain('no-store');
+  const catalogue = await request.get('/api/varieties');
+  expect(catalogue.status()).toBe(200);
+  const content = await catalogue.text();
+  expect(content).toContain('Browser Published Bean');
+  expect(content).not.toContain('Browser Private Bean');
+});

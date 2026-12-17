@@ -1,3 +1,4 @@
+import { staffConfig } from '../shop/staff.mjs';
 const CI_PLACEHOLDER_DATABASE_URLS = new Set([
   'postgresql://ci:ci@localhost:5432/ci?schema=public',
   'file:./ci.db',
@@ -36,9 +37,15 @@ export const authRuntimeState = () => {
   if (!isNonEmpty(authSecret) || authSecret.length < MIN_AUTH_SECRET_LENGTH || isPlaceholderAuthSecret(authSecret)) {
     issues.push('auth-secret');
   }
-  if (!isValidEmail(adminEmail) || isPlaceholderAdminEmail(adminEmail)) issues.push('admin-email');
-  if (!isNonEmpty(adminPassword) || adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH || isPlaceholderAdminPassword(adminPassword)) {
-    issues.push('admin-password');
+  if (process.env.SHOP_AUTH) {
+    const staff=staffConfig(process.env);
+    if (!staff?.entries.some((e:{role:string})=>e.role==='ADMIN') ||
+        !process.env.NEXTAUTH_URL?.startsWith('https://')) issues.push('staff');
+  } else {
+    if (!isValidEmail(adminEmail) || isPlaceholderAdminEmail(adminEmail)) issues.push('admin-email');
+    if (!isNonEmpty(adminPassword) || adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH || isPlaceholderAdminPassword(adminPassword)) {
+      issues.push('admin-password');
+    }
   }
   if (!hasRuntimeDatabaseUrl()) issues.push('database');
 

@@ -1,3 +1,6 @@
+import { apply } from '../shop/orders.mjs';
+import { run } from '../shop/transaction';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/admin-auth', () => ({
@@ -219,5 +222,48 @@ integration('PostgreSQL application integration', () => {
     }, options);
     expect(await prisma.variety.findUnique({ where: { slug: 'rolled-back' } })).toBeNull();
     expect(await prisma.variety.count()).toBe(2);
+  });
+
+  it('restricts grower updates by identity and version even for a known lot ID', async () => {
+    await expect(prisma.$transaction(async tx => {
+      const a = await tx.grower.create({data:{name:'Fictional A'}});
+      const b = await tx.grower.create({data:{name:'Fictional B'}});
+      const data = {growerId:a.id, label:'Test bean',harvestYear:2025,region:'Pilot',pack:'20 seeds',notes:''};
+      const lot = await tx.growerLot.create({data});
+      await tx.growerLot.create({data:{...data,harvestYear:2026}});
+      expect(await tx.growerLot.count({where:{growerId:a.id}})).toBe(2);
+      expect(await tx.growerLot.count({where:{growerId:b.id}})).toBe(0);
+      const update = (growerId:string) => tx.growerLot.updateMany({
+        where:{id:lot.id,growerId,version:1},data:{notes:'edited',version:{increment:1}},
+      });
+      expect((await update(b.id)).count).toBe(0);
+      expect((await update(a.id)).count).toBe(1);
+      expect((await update(a.id)).count).toBe(0);
+      throw new Error('rollback fictional lot fixtures');
+    })).rejects.toThrow('rollback fictional lot fixtures');
+  });
+
+  it('serializes competing confirmations, replay and reversal against the last unit', async () => {
+    const ids = [0,1].map(()=>'S-'+randomUUID().replaceAll('-',''));
+    const item = await prisma.variety.create({data:{name:'Fictional',slug:randomUUID(),stock:1,price:3,published:true}});
+    const issue = (action:string,id:string) => run(tx=>apply(tx,{action,id,code:id+'|'+item.id+':1:300'},'test'));
+    const count = async ()=>(await prisma.variety.findUniqueOrThrow({where:{id:item.id}})).stock;
+    try {
+      for(const id of ids) await issue('import',id);
+      expect(await count()).toBe(1);
+      const outcomes = await Promise.allSettled(ids.map(id=>issue('confirmed',id)));
+      const winners = outcomes.map((r,i)=>r.status==='fulfilled'?ids[i]:null).filter(Boolean);
+      expect(winners).toHaveLength(1);
+      const winner=winners[0]!;
+      await issue('confirmed',winner);
+      expect(await count()).toBe(0);
+      await issue('cancelled',winner);
+      await issue('cancelled',winner);
+      expect(await count()).toBe(1);
+    } finally {
+      await prisma.requestProduct.deleteMany({where:{requestId:{in:ids}}});
+      await prisma.manualRequest.deleteMany({where:{id:{in:ids}}});
+      await prisma.variety.delete({where:{id:item.id}});
+    }
   });
 });

@@ -1,8 +1,8 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'SHOP',
-  description: 'Seeds with Stories',
+  title: process.env.SHOP_NAME || 'SHOP',
+  description: process.env.SHOP_INTRO || 'Seeds with Stories',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

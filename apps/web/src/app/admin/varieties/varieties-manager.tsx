@@ -14,6 +14,7 @@ type Variety = {
 };
 
 type FormState = {
+  originalStock?: number | null;
   name: string;
   slug: string;
   species: string;
@@ -59,6 +60,7 @@ export function VarietiesManager({ initialVarieties }: VarietiesManagerProps) {
       species: variety.species ?? '',
       description: variety.description ?? '',
       price: variety.price == null ? '' : String(variety.price),
+      originalStock: variety.stock,
       stock: variety.stock == null ? '' : String(variety.stock),
       published: variety.published,
     });

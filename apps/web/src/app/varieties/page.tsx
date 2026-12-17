@@ -1,3 +1,5 @@
+import Market from '../../shop/market';
+import { profile } from '../../shop/profile';
 import Link from 'next/link';
 import { formatCurrency, formatStock, getCatalogVarieties } from '../../lib/catalog';
 import { contactRuntimeState } from '../../lib/runtime-env';
@@ -7,6 +9,10 @@ export const dynamic = 'force-dynamic';
 export default async function VarietiesPage() {
   const { varieties, source } = await getCatalogVarieties();
   const contact = contactRuntimeState();
+  if (process.env.SHOP_MODE === 'manual' && source === 'database' && contact.configured) {
+    return <Market profile={profile()} products={varieties.map(({ id, slug, name, species, description, price, stock, published }) =>
+      ({ id, slug, name, species, description, price, stock, published }))} />;
+  }
 
   return (
     <main className="section-shell page-shell">

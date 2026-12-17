@@ -1,3 +1,4 @@
+import { testConfig } from '../../../shop/stripe-test.mjs';
 import { getPrisma } from '../../../lib/prisma';
 import { authRuntimeState, contactRuntimeState, hasRuntimeDatabaseUrl } from '../../../lib/runtime-env';
 
@@ -12,6 +13,14 @@ export async function GET() {
     try {
       const prisma = getPrisma();
       await prisma.$queryRaw`SELECT 1`;
+      if (process.env.SHOP_MODE === 'manual') {
+        await prisma.manualRequest.findFirst({select:{id:true}});
+        await prisma.requestProduct.findFirst({select:{requestId:true}});
+      }
+      if (process.env.SHOP_AUTH === 'oidc') {
+        await prisma.growerLot.findFirst({select:{id:true}});
+        await prisma.lotAudit.findFirst({select:{id:true}});
+      }
       database = 'ok';
     } catch (error) {
       console.error('Readiness database check failed', error);
@@ -19,7 +28,8 @@ export async function GET() {
     }
   }
 
-  const ready = database === 'ok' && auth.enabled && contact.configured;
+  const paymentsOk = !process.env.SHOP_PAYMENTS || !!testConfig(process.env);
+  const ready = paymentsOk && database === 'ok' && auth.enabled && contact.configured;
   const body = process.env.READINESS_DETAILS === 'true'
     ? {
         ready,

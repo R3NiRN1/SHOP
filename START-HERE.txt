@@ -1,0 +1,37 @@
+SHOP    |    Local manual-order pilot    |    17 December 2026    |    Build 2
+
+WINDOWS
+1. Extract the whole ZIP to a writable folder. Leave its subfolders together.
+2. Use Node.js 24 LTS. If needed, install it from https://nodejs.org/
+3. Double-click Start-SHOP-Pilot.cmd and leave the terminal open.
+   If the browser does not open, copy the entire private link from the terminal
+   into your own browser, including the part after #. Do not share it.
+4. Close the terminal to stop. Restart with the same file. A fresh operator link
+   opens each time. The catalogue and orders stay in pilot/pilot.sqlite.
+
+Other systems can run node pilot/server.mjs from the extracted folder.
+This is local to your computer. No npm install, database login or GitHub access
+is needed. Only enter fictional data. There is no email or payment service.
+
+TRY IT
+Choose Manage shop. Scroll below Orders to Store settings to change your shop
+name, heading, text, policy and colour. Save settings returns to the shop.
+Under Catalogue choose New product or an existing entry. Prices are in GBP.
+Zero means no charge. Leave a price blank for enquiry only. A blank stock
+count is unknown and zero stock is sold out. Untick Published to hide an item.
+The 18 fictional examples include three hidden drafts.
+
+Add an item to the basket. Select Review in Orders, then Import request.
+Check quantities and prices before Confirm. Confirmation removes stock once.
+Cancel order returns confirmed stock. Mark fulfilled is final. No payment is
+recorded. Reusing a code retrieves the existing request. Clear the basket
+before starting an identical new request. The code has no customer details.
+
+BACKUP
+Stop SHOP before copying pilot/pilot.sqlite to a private location. To start
+fresh, move the file out of the folder while stopped and restart. To restore,
+stop SHOP, keep a separate copy of the current file and replace it with the
+saved copy from this version. Never attach the database to a public issue.
+
+The separate SHOP-staging.patch is for developers working on the original
+Next.js repository. It is not required for the local shop. See INTEGRATION.md.

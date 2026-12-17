@@ -22,6 +22,7 @@ model User {
 }
 
 model Grower {
+  lots GrowerLot[]
   id        String   @id @default(cuid())
   name      String
   bio       String?
@@ -32,6 +33,7 @@ model Grower {
 }
 
 model Variety {
+  requests RequestProduct[]
   id          String   @id @default(cuid())
   slug        String   @unique
   name        String
@@ -64,4 +66,43 @@ model Subscriber {
   email     String   @unique
   consentAt DateTime @default(now())
   source    String?
+}
+
+model ManualRequest {
+  id        String @id
+  snapshot  Json
+  updatedAt DateTime @updatedAt
+  products  RequestProduct[]
+}
+
+model RequestProduct {
+  requestId String
+  varietyId String
+  request ManualRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  variety Variety @relation(fields: [varietyId], references: [id], onDelete: Restrict)
+  @@id([requestId, varietyId])
+  @@index([varietyId])
+}
+
+model GrowerLot {
+  id String @id @default(cuid())
+  growerId String
+  grower Grower @relation(fields: [growerId], references: [id], onDelete: Restrict)
+  label String
+  harvestYear Int
+  region String
+  pack String
+  notes String
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  @@unique([growerId, label, harvestYear, pack])
+}
+
+model LotAudit {
+  id String @id @default(cuid())
+  actor String
+  lotId String
+  action String
+  at DateTime @default(now())
+  @@index([lotId])
 }

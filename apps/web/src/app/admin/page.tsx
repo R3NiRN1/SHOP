@@ -20,12 +20,13 @@ export default async function AdminHomePage() {
 
   const session = await getServerSession(authOptions);
   if (!session) redirect('/api/auth/signin?callbackUrl=%2Fadmin');
+  if (session.role === 'GROWER') redirect('/grower');
   if (!isAdminSession(session)) return <main className="section-shell page-shell"><h1>Access denied</h1><p>Administrator access is required.</p></main>;
 
   return (
     <main className="section-shell page-shell">
-      <p className="eyebrow">Admin</p><h1>Admin home</h1><p>Signed in as {session.user?.email}</p>
-      <div className="button-row"><Link className="button primary" href="/admin/varieties">Manage varieties</Link><Link className="button" href="/varieties">View catalogue</Link></div>
+      <p className="eyebrow">Admin</p><h1>Admin home</h1><p>Signed in as {session.staffAlias || session.user?.email}</p>
+      <div className="button-row">{process.env.SHOP_MODE === 'manual' && <Link className="button" href="/admin/orders">Orders</Link>}<Link className="button primary" href="/admin/varieties">Manage varieties</Link><Link className="button" href="/varieties">View catalogue</Link></div>
     </main>
   );
 }

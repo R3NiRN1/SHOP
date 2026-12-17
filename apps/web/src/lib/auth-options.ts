@@ -5,13 +5,28 @@ import { getPrisma } from './prisma';
 import { getAuthSecret, hasRuntimeAuthConfig } from './runtime-env';
 import { getAdminCredentialFingerprint, safeEqual } from './security';
 
+import { current, identify, staffConfig } from '../shop/staff.mjs';
+
+const staff = staffConfig(process.env);
 const ADMIN_SESSION_MAX_AGE_SECONDS = 8 * 60 * 60;
 
 export const authOptions: AuthOptions = {
   secret: getAuthSecret() ?? undefined,
   session: { strategy: 'jwt', maxAge: ADMIN_SESSION_MAX_AGE_SECONDS },
   jwt: { maxAge: ADMIN_SESSION_MAX_AGE_SECONDS },
-  providers: [
+  providers: staff ? [{
+    id: 'shop-staff', name: 'Staff and growers', type: 'oauth',
+    issuer: staff.issuer,
+    wellKnown: staff.issuer + '/.well-known/openid-configuration',
+    clientId: staff.clientId, clientSecret: process.env.SHOP_CLIENT_SECRET,
+    authorization: { params: { scope: 'openid', acr_values: staff.acr } },
+    idToken: true, checks: ['pkce', 'state', 'nonce'],
+    profile(claims) {
+      const member = identify(staff, claims);
+      if (!member) throw new Error('Staff access denied');
+      return { id: claims.sub, name: member.alias, email: null };
+    },
+  }] : process.env.SHOP_AUTH ? [] : [
     CredentialsProvider({
       name: 'Credentials',
       credentials: {
@@ -38,7 +53,18 @@ export const authOptions: AuthOptions = {
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, account, profile }) {
+      if (staff || process.env.SHOP_AUTH || token.staffStamp) {
+        delete token.role;
+        delete token.adminCredentialFingerprint;
+        if (account?.provider === 'shop-staff' && profile && account.providerAccountId === profile.sub) {
+          const member = identify(staff, profile);
+          if (!member) throw new Error('Invalid staff identity');
+          token.staffSubject = account.providerAccountId;
+          token.staffStamp = member.stamp;
+        }
+        return token;
+      }
       const currentFingerprint = getAdminCredentialFingerprint();
 
       if (user?.role) {
@@ -59,7 +85,12 @@ export const authOptions: AuthOptions = {
       return token;
     },
     async session({ session, token }) {
-      session.role = token.role;
+      if (staff || process.env.SHOP_AUTH || token.staffStamp) {
+        const member = current(staff, token.staffSubject, token.staffStamp);
+        session.role = member?.role;
+        session.staffAlias = member?.alias;
+        session.growerId = member?.growerId;
+      } else session.role = token.role;
       return session;
     },
   },
